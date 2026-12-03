@@ -1,9 +1,12 @@
 const request = require("supertest");
 const app = require("../service");
+const { DB, Role } = require("../database/database");
 
 const testUser = { name: "pizza diner", email: "reg@test.com", password: "a" };
 let testUserAuthToken;
 let registerUserId;
+let adminUser;
+let adminAuthorization;
 
 beforeAll(async () => {
   testUser.email = Math.random().toString(36).substring(2, 12) + "@test.com";
@@ -11,6 +14,14 @@ beforeAll(async () => {
   registerUserId = registerRes.body.user.id;
   testUserAuthToken = registerRes.body.token;
   expectValidJwt(testUserAuthToken);
+
+  const name = `Test Admin ${Date.now()}`;
+  const email = `admin${Date.now()}@test.com`;
+  const password = "test-admin-password";
+  adminUser = await DB.addUser({ name, email, password, roles: [{ role: Role.Admin }] });
+  const loginRes = await request(app).put("/api/auth").send({ email, password });
+  expect(loginRes.status).toBe(200);
+  adminAuthorization = `Bearer ${loginRes.body.token}`;
 });
 
 test("get user", async () => {
@@ -57,14 +68,9 @@ test("delete user as an admin", async () => {
   const registerRes = await request(app).post("/api/auth").send(diner);
   expect(registerRes.status).toBe(200);
 
-  const loginRes = await request(app)
-    .put("/api/auth")
-    .send({ email: "a@jwt.com", password: "admin" });
-  expect(loginRes.status).toBe(200);
-
   const deleteUserRes = await request(app)
     .delete(`/api/user/${registerRes.body.user.id}`)
-    .set("Authorization", `Bearer ${loginRes.body.token}`);
+    .set("Authorization", adminAuthorization);
   expect(deleteUserRes.status).toBe(204);
 
   const deletedUserLogin = await request(app).put("/api/auth").send(diner);
@@ -106,40 +112,30 @@ test("list users forbidden for a diner", async () => {
 });
 
 test("list users as an admin", async () => {
-  const loginRes = await request(app)
-    .put("/api/auth")
-    .send({ email: "a@jwt.com", password: "admin" });
-  expect(loginRes.status).toBe(200);
-
   const listUsersRes = await request(app)
     .get("/api/user")
-    .set("Authorization", `Bearer ${loginRes.body.token}`);
+    .query({ name: adminUser.name })
+    .set("Authorization", adminAuthorization);
   expect(listUsersRes.status).toBe(200);
   expect(listUsersRes.body.users).toContainEqual({
-    id: loginRes.body.user.id,
-    name: loginRes.body.user.name,
-    email: "a@jwt.com",
+    id: adminUser.id,
+    name: adminUser.name,
+    email: adminUser.email,
     roles: [{ role: "admin" }],
   });
 });
 
 test("list users by page", async () => {
-  const loginRes = await request(app)
-    .put("/api/auth")
-    .send({ email: "a@jwt.com", password: "admin" });
-  expect(loginRes.status).toBe(200);
-  const authorization = `Bearer ${loginRes.body.token}`;
-
   const firstPage = await request(app)
     .get("/api/user?page=1&limit=1")
-    .set("Authorization", authorization);
+    .set("Authorization", adminAuthorization);
   expect(firstPage.status).toBe(200);
   expect(firstPage.body.users).toHaveLength(1);
   expect(firstPage.body.more).toBe(true);
 
   const secondPage = await request(app)
     .get("/api/user?page=2&limit=1")
-    .set("Authorization", authorization);
+    .set("Authorization", adminAuthorization);
   expect(secondPage.status).toBe(200);
   expect(secondPage.body.users).toHaveLength(1);
   expect(secondPage.body.users[0].id).not.toBe(firstPage.body.users[0].id);
@@ -154,15 +150,10 @@ test("list users filtered by name", async () => {
   });
   expect(registerRes.status).toBe(200);
 
-  const loginRes = await request(app)
-    .put("/api/auth")
-    .send({ email: "a@jwt.com", password: "admin" });
-  expect(loginRes.status).toBe(200);
-
   const listUsersRes = await request(app)
     .get("/api/user")
     .query({ name: `*${nameFragment}*`, limit: 1 })
-    .set("Authorization", `Bearer ${loginRes.body.token}`);
+    .set("Authorization", adminAuthorization);
   expect(listUsersRes.status).toBe(200);
   expect(listUsersRes.body).toEqual({
     users: [registerRes.body.user],
