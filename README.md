@@ -41,6 +41,12 @@ curl localhost:3000/api/docs
 
 ## Development notes
 
+Start the service on port 3000.
+
+```sh
+npm run start
+```
+
 Install the required packages.
 
 ```sh

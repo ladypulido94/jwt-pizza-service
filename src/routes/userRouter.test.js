@@ -41,22 +41,39 @@ test("update user", async () => {
   expect(updateUserRes.body.user.email).toBe(updatedUser.email);
 });
 
-test("delete user", async () => {
+test("delete user forbidden for a diner", async () => {
   const deleteUserRes = await request(app)
     .delete(`/api/user/${registerUserId}`)
     .set("Authorization", `Bearer ${testUserAuthToken}`);
-  expect(deleteUserRes.status).toBe(200);
-  expect(deleteUserRes.body.message).toBe("not implemented");
+  expect(deleteUserRes.status).toBe(403);
 });
 
-test("list users", async () => {
-  const listUsersRes = await request(app)
-    .get("/api/user")
-    .set("Authorization", `Bearer ${testUserAuthToken}`);
-  expect(listUsersRes.status).toBe(200);
-  expect(listUsersRes.body.message).toBe("not implemented");
-  expect(listUsersRes.body.users).toEqual([]);
-  expect(listUsersRes.body.more).toBe(false);
+test("delete user as an admin", async () => {
+  const diner = {
+    name: "Pizza diner to delete",
+    email: `delete${Date.now()}@test.com`,
+    password: "a",
+  };
+  const registerRes = await request(app).post("/api/auth").send(diner);
+  expect(registerRes.status).toBe(200);
+
+  const loginRes = await request(app)
+    .put("/api/auth")
+    .send({ email: "a@jwt.com", password: "admin" });
+  expect(loginRes.status).toBe(200);
+
+  const deleteUserRes = await request(app)
+    .delete(`/api/user/${registerRes.body.user.id}`)
+    .set("Authorization", `Bearer ${loginRes.body.token}`);
+  expect(deleteUserRes.status).toBe(204);
+
+  const deletedUserLogin = await request(app).put("/api/auth").send(diner);
+  expect(deletedUserLogin.status).toBe(404);
+
+  const deletedUserSession = await request(app)
+    .get("/api/user/me")
+    .set("Authorization", `Bearer ${registerRes.body.token}`);
+  expect(deletedUserSession.status).toBe(401);
 });
 
 test("update another user without permission", async () => {
@@ -74,6 +91,83 @@ test("update another user without permission", async () => {
     .send(updatedUser);
   expect(updateUserRes.status).toBe(403);
   expect(updateUserRes.body.message).toBe("unauthorized");
+});
+
+test("list users unauthorized", async () => {
+  const listUsersRes = await request(app).get("/api/user");
+  expect(listUsersRes.status).toBe(401);
+});
+
+test("list users forbidden for a diner", async () => {
+  const listUsersRes = await request(app)
+    .get("/api/user")
+    .set("Authorization", `Bearer ${testUserAuthToken}`);
+  expect(listUsersRes.status).toBe(403);
+});
+
+test("list users as an admin", async () => {
+  const loginRes = await request(app)
+    .put("/api/auth")
+    .send({ email: "a@jwt.com", password: "admin" });
+  expect(loginRes.status).toBe(200);
+
+  const listUsersRes = await request(app)
+    .get("/api/user")
+    .set("Authorization", `Bearer ${loginRes.body.token}`);
+  expect(listUsersRes.status).toBe(200);
+  expect(listUsersRes.body.users).toContainEqual({
+    id: loginRes.body.user.id,
+    name: loginRes.body.user.name,
+    email: "a@jwt.com",
+    roles: [{ role: "admin" }],
+  });
+});
+
+test("list users by page", async () => {
+  const loginRes = await request(app)
+    .put("/api/auth")
+    .send({ email: "a@jwt.com", password: "admin" });
+  expect(loginRes.status).toBe(200);
+  const authorization = `Bearer ${loginRes.body.token}`;
+
+  const firstPage = await request(app)
+    .get("/api/user?page=1&limit=1")
+    .set("Authorization", authorization);
+  expect(firstPage.status).toBe(200);
+  expect(firstPage.body.users).toHaveLength(1);
+  expect(firstPage.body.more).toBe(true);
+
+  const secondPage = await request(app)
+    .get("/api/user?page=2&limit=1")
+    .set("Authorization", authorization);
+  expect(secondPage.status).toBe(200);
+  expect(secondPage.body.users).toHaveLength(1);
+  expect(secondPage.body.users[0].id).not.toBe(firstPage.body.users[0].id);
+});
+
+test("list users filtered by name", async () => {
+  const nameFragment = `Filter${Date.now()}`;
+  const registerRes = await request(app).post("/api/auth").send({
+    name: `Pizza ${nameFragment} Diner`,
+    email: `${nameFragment}@test.com`,
+    password: "a",
+  });
+  expect(registerRes.status).toBe(200);
+
+  const loginRes = await request(app)
+    .put("/api/auth")
+    .send({ email: "a@jwt.com", password: "admin" });
+  expect(loginRes.status).toBe(200);
+
+  const listUsersRes = await request(app)
+    .get("/api/user")
+    .query({ name: `*${nameFragment}*`, limit: 1 })
+    .set("Authorization", `Bearer ${loginRes.body.token}`);
+  expect(listUsersRes.status).toBe(200);
+  expect(listUsersRes.body).toEqual({
+    users: [registerRes.body.user],
+    more: false,
+  });
 });
 
 function expectValidJwt(potentialJwt) {

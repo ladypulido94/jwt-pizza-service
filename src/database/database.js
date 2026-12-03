@@ -75,6 +75,35 @@ class DB {
     }
   }
 
+  async listUsers(offset, limit, name) {
+    const connection = await this.getConnection();
+    try {
+      const namePattern = name.replace(/[%_!]/g, '!$&').replace(/\*/g, '%');
+      const rows = await this.query(connection, `
+        SELECT u.id, u.name, u.email, ur.role, ur.objectId
+        FROM (
+          SELECT id, name, email FROM user
+          WHERE name LIKE ? ESCAPE '!'
+          ORDER BY id LIMIT ? OFFSET ?
+        ) AS u
+        LEFT JOIN userRole AS ur ON ur.userId = u.id
+        ORDER BY u.id, ur.id
+      `, [namePattern, limit, offset]);
+      const users = new Map();
+      for (const { id, name, email, role, objectId } of rows) {
+        if (!users.has(id)) {
+          users.set(id, { id, name, email, roles: [] });
+        }
+        if (role) {
+          users.get(id).roles.push({ role, objectId: objectId || undefined });
+        }
+      }
+      return Array.from(users.values());
+    } finally {
+      connection.end();
+    }
+  }
+
   async updateUser(userId, name, email, password) {
     const connection = await this.getConnection();
     try {
@@ -99,6 +128,24 @@ class DB {
     }
   }
 
+  async deleteUser(userId) {
+    const connection = await this.getConnection();
+    try {
+      await connection.beginTransaction();
+      try {
+        await this.query(connection, `DELETE FROM userRole WHERE userId=?`, [userId]);
+        await this.query(connection, `DELETE FROM auth WHERE userId=?`, [userId]);
+        await this.query(connection, `DELETE FROM user WHERE id=?`, [userId]);
+        await connection.commit();
+      } catch (error) {
+        await connection.rollback();
+        throw error;
+      }
+    } finally {
+      connection.end();
+    }
+  }
+
   async loginUser(userId, token) {
     token = this.getTokenSignature(token);
     const connection = await this.getConnection();
@@ -113,7 +160,7 @@ class DB {
     token = this.getTokenSignature(token);
     const connection = await this.getConnection();
     try {
-      const authResult = await this.query(connection, `SELECT userId FROM auth WHERE token=?`, [token]);
+      const authResult = await this.query(connection, `SELECT auth.userId FROM auth JOIN user ON user.id=auth.userId WHERE auth.token=?`, [token]);
       return authResult.length > 0;
     } finally {
       connection.end();
