@@ -31,6 +31,20 @@ module.exports =  {
 };
 ```
 
+### Grafana Cloud Logs
+
+The deployment workflow reads `LOGGING_ACCOUNT_ID`, `LOGGING_ENDPOINT_URL`,
+and `LOGGING_API_KEY` from GitHub Actions secrets. Use the Loki instance ID,
+the full `/loki/api/v1/push` URL, and a token with `logs:write` scope.
+
+For local logging, supply the same three variables to the service process or
+add a `logging` object to your local `src/config.js` with `accountId`,
+`endpointUrl`, `apiKey`, and `source: 'jwt-pizza-service-dev'`. The
+production source is `jwt-pizza-service`.
+
+In Grafana, select the Loki data source and use
+`{source="jwt-pizza-service"} | json` in a Logs panel.
+
 ## Endpoints
 
 You can get the documentation for all endpoints by making the following request.

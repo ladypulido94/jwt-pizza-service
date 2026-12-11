@@ -1,5 +1,6 @@
 const mysql = require('mysql2/promise');
 const bcrypt = require('bcrypt');
+const { logError, logSql } = require('../logger.js');
 const config = require('../config.js');
 const { StatusCodeError } = require('../endpointHelper.js');
 const { Role } = require('../model/model.js');
@@ -107,20 +108,22 @@ class DB {
   async updateUser(userId, name, email, password) {
     const connection = await this.getConnection();
     try {
-      const params = [];
+      const updates = [];
+      const values = [];
       if (password) {
-        const hashedPassword = await bcrypt.hash(password, 10);
-        params.push(`password='${hashedPassword}'`);
+        updates.push('password=?');
+        values.push(await bcrypt.hash(password, 10));
       }
       if (email) {
-        params.push(`email='${email}'`);
+        updates.push('email=?');
+        values.push(email);
       }
       if (name) {
-        params.push(`name='${name}'`);
+        updates.push('name=?');
+        values.push(name);
       }
-      if (params.length > 0) {
-        const query = `UPDATE user SET ${params.join(', ')} WHERE id=${userId}`;
-        await this.query(connection, query);
+      if (updates.length > 0) {
+        await this.query(connection, `UPDATE user SET ${updates.join(', ')} WHERE id=?`, [...values, userId]);
       }
       return this.getUser(email, password);
     } finally {
@@ -341,12 +344,13 @@ class DB {
   }
 
   async query(connection, sql, params) {
+    logSql(sql);
     const [results] = await connection.execute(sql, params);
     return results;
   }
 
   async getID(connection, key, value, table) {
-    const [rows] = await connection.execute(`SELECT id FROM ${table} WHERE ${key}=?`, [value]);
+    const rows = await this.query(connection, `SELECT id FROM ${table} WHERE ${key}=?`, [value]);
     if (rows.length > 0) {
       return rows[0].id;
     }
@@ -368,6 +372,7 @@ class DB {
       decimalNumbers: true,
     });
     if (setUse) {
+      logSql("USE ?");
       await connection.query(`USE ${config.db.connection.database}`);
     }
     return connection;
@@ -380,7 +385,9 @@ class DB {
         const dbExists = await this.checkDatabaseExists(connection);
         console.log(dbExists ? 'Database exists' : 'Database does not exist, creating it');
 
+        logSql("CREATE DATABASE IF NOT EXISTS ?");
         await connection.query(`CREATE DATABASE IF NOT EXISTS ${config.db.connection.database}`);
+        logSql("USE ?");
         await connection.query(`USE ${config.db.connection.database}`);
 
         if (!dbExists) {
@@ -388,6 +395,7 @@ class DB {
         }
 
         for (const statement of dbModel.tableCreateStatements) {
+          logSql(statement);
           await connection.query(statement);
         }
 
@@ -399,12 +407,12 @@ class DB {
         connection.end();
       }
     } catch (err) {
-      console.error(JSON.stringify({ message: 'Error initializing database', exception: err.message, connection: config.db.connection }));
+      logError(err);
     }
   }
 
   async checkDatabaseExists(connection) {
-    const [rows] = await connection.execute(`SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?`, [config.db.connection.database]);
+    const rows = await this.query(connection, `SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?`, [config.db.connection.database]);
     return rows.length > 0;
   }
 }

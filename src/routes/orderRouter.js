@@ -1,3 +1,4 @@
+const { logFactory } = require("../logger.js");
 const metrics = require("../metrics");
 const express = require("express");
 const config = require("../config.js");
@@ -119,6 +120,11 @@ orderRouter.post(
     const start = Date.now();
     let r, j;
 
+    const factoryBody = {
+      diner: { id: req.user.id, name: req.user.name, email: req.user.email },
+      order,
+    };
+
     try {
       r = await fetch(`${config.factory.url}/api/order`, {
         method: "POST",
@@ -126,20 +132,15 @@ orderRouter.post(
           "Content-Type": "application/json",
           authorization: `Bearer ${config.factory.apiKey}`,
         },
-        body: JSON.stringify({
-          diner: {
-            id: req.user.id,
-            name: req.user.name,
-            email: req.user.email,
-          },
-          order,
-        }),
+        body: JSON.stringify(factoryBody),
       });
 
       j = await r.json();
     } catch (error) {
       metrics.pizzaPurchase(false, Date.now() - start, []);
       throw error;
+    } finally {
+      logFactory(factoryBody, r, j);
     }
 
     metrics.pizzaPurchase(r.ok, Date.now() - start, order.items);

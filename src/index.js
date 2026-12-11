@@ -1,3 +1,6 @@
+const { logError } = require("./logger.js");
+process.on("uncaughtExceptionMonitor", (error) => logError(error));
+
 const app = require('./service.js');
 require("./metrics").start();
 
