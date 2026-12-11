@@ -61,7 +61,13 @@ jobs:
               accountId: '${{ secrets.METRICS_ACCOUNT_ID }}',
               apiKey: '${{ secrets.METRICS_API_KEY }}',
             },
-          };" > src/config.js
+          },
+          logging: {
+              source: 'jwt-pizza-service',
+              endpointUrl: '${{ secrets.LOGGING_ENDPOINT_URL }}',
+              accountId: '${{ secrets.LOGGING_ACCOUNT_ID }}',
+              apiKey: '${{ secrets.LOGGING_API_KEY }}',
+            };" > src/config.js
 
       - name: Tests
         run: npm test
@@ -130,23 +136,6 @@ jobs:
 
       - name: Set up Docker build
         uses: docker/setup-buildx-action@v3
-
-      - name: Configure Grafana logging
-        env:
-          LOGGING_ACCOUNT_ID: ${{ secrets.LOGGING_ACCOUNT_ID }}
-          LOGGING_ENDPOINT_URL: ${{ secrets.LOGGING_ENDPOINT_URL }}
-          LOGGING_API_KEY: ${{ secrets.LOGGING_API_KEY }}
-        run: |
-          node <<'NODE'
-          const { appendFileSync } = require('node:fs');
-          const logging = {
-            source: 'jwt-pizza-service',
-            accountId: process.env.LOGGING_ACCOUNT_ID,
-            endpointUrl: process.env.LOGGING_ENDPOINT_URL,
-            apiKey: process.env.LOGGING_API_KEY,
-          };
-          appendFileSync('config.js', 'module.exports.logging = ' + JSON.stringify(logging) + ';\n');
-          NODE
 
       - name: Build and push container image
         id: build-image

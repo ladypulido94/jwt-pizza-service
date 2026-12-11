@@ -10,25 +10,66 @@ const logging = config.logging ?? {
 const enabled = logging.endpointUrl && logging.accountId && logging.apiKey;
 const redacted = "[REDACTED]";
 const numericFields = new Set([
-  "id", "userId", "dinerId", "franchiseId", "storeId", "menuId", "orderId",
-  "objectId", "price", "totalRevenue", "quantity",
+  "id",
+  "userId",
+  "dinerId",
+  "franchiseId",
+  "storeId",
+  "menuId",
+  "orderId",
+  "objectId",
+  "price",
+  "totalRevenue",
+  "quantity",
 ]);
 const objectFields = new Set([
-  "user", "users", "roles", "diner", "order", "orders", "items", "menu",
-  "franchise", "franchises", "stores", "admins", "pizzas",
+  "user",
+  "users",
+  "roles",
+  "diner",
+  "order",
+  "orders",
+  "items",
+  "menu",
+  "franchise",
+  "franchises",
+  "stores",
+  "admins",
+  "pizzas",
 ]);
 const privateFields = new Set([
-  "name", "email", "password", "token", "jwt", "reportUrl",
-  "followLinkToEndChaos", "stack", "message", "description", "title", "image",
+  "name",
+  "email",
+  "password",
+  "token",
+  "jwt",
+  "reportUrl",
+  "followLinkToEndChaos",
+  "stack",
+  "message",
+  "description",
+  "title",
+  "image",
 ]);
 const roles = new Set(["admin", "franchisee", "diner"]);
-const publicSegments = new Set(["api", "auth", "user", "order", "menu", "franchise", "store", "docs"]);
+const publicSegments = new Set([
+  "api",
+  "auth",
+  "user",
+  "order",
+  "menu",
+  "franchise",
+  "store",
+  "docs",
+]);
 
 function sanitizeBody(body, depth = 0) {
   if (body == null) return body ?? null;
   if (depth >= 8) return redacted;
   if (Array.isArray(body)) {
-    const items = body.slice(0, 100).map((item) => sanitizeBody(item, depth + 1));
+    const items = body
+      .slice(0, 100)
+      .map((item) => sanitizeBody(item, depth + 1));
     if (body.length > 100) items.push("[TRUNCATED]");
     return items;
   }
@@ -37,7 +78,8 @@ function sanitizeBody(body, depth = 0) {
   const result = {};
   for (const [key, value] of Object.entries(body)) {
     if (objectFields.has(key)) result[key] = sanitizeBody(value, depth + 1);
-    else if (numericFields.has(key) && Number.isFinite(value)) result[key] = value;
+    else if (numericFields.has(key) && Number.isFinite(value))
+      result[key] = value;
     else if (key === "role" && roles.has(value)) result.role = value;
     else if (key === "more" && typeof value === "boolean") result.more = value;
     else if (privateFields.has(key)) result[key] = redacted;
@@ -50,7 +92,9 @@ async function log(event, fields) {
   if (!enabled) return;
 
   try {
-    const credentials = Buffer.from(`${logging.accountId}:${logging.apiKey}`).toString("base64");
+    const credentials = Buffer.from(
+      `${logging.accountId}:${logging.apiKey}`,
+    ).toString("base64");
     const response = await fetch(logging.endpointUrl, {
       method: "POST",
       headers: {
@@ -60,13 +104,21 @@ async function log(event, fields) {
       redirect: "error",
       signal: AbortSignal.timeout(5000),
       body: JSON.stringify({
-        streams: [{
-          stream: { source: logging.source, event },
-          values: [[(BigInt(Date.now()) * 1000000n).toString(), JSON.stringify({ event, ...fields })]],
-        }],
+        streams: [
+          {
+            stream: { component: logging.source, type: event },
+            values: [
+              [
+                (BigInt(Date.now()) * 1000000n).toString(),
+                JSON.stringify({ event, ...fields }),
+              ],
+            ],
+          },
+        ],
       }),
     });
-    if (!response.ok) console.warn("Loki rejected a log event", response.status);
+    if (!response.ok)
+      console.warn("Loki rejected a log event", response.status);
     await response.body?.cancel();
   } catch {
     console.warn("Unable to send log event to Loki");
@@ -74,9 +126,12 @@ async function log(event, fields) {
 }
 
 function requestPath(req) {
-  return req.path.split("/").map((segment) =>
-    segment === "" || publicSegments.has(segment) ? segment : ":id",
-  ).join("/");
+  return req.path
+    .split("/")
+    .map((segment) =>
+      segment === "" || publicSegments.has(segment) ? segment : ":id",
+    )
+    .join("/");
 }
 
 function httpLogger(req, res, next) {
@@ -86,7 +141,10 @@ function httpLogger(req, res, next) {
   const send = res.send;
   res.send = function (body) {
     // Express passes the serialized JSON back through send when using res.json.
-    if (typeof body === "string" && res.getHeader("Content-Type")?.includes("application/json")) {
+    if (
+      typeof body === "string" &&
+      res.getHeader("Content-Type")?.includes("application/json")
+    ) {
       try {
         responseBody = sanitizeBody(JSON.parse(body));
       } catch {
@@ -115,8 +173,12 @@ function httpLogger(req, res, next) {
 function logError(error, req) {
   const statusCode = error?.statusCode ?? error?.status;
   const fields = {
-    type: error instanceof TypeError ? "TypeError" :
-      error instanceof SyntaxError ? "SyntaxError" : "Error",
+    type:
+      error instanceof TypeError
+        ? "TypeError"
+        : error instanceof SyntaxError
+          ? "SyntaxError"
+          : "Error",
     statusCode: Number.isInteger(statusCode) ? statusCode : 500,
   };
   if (req) fields.path = requestPath(req);
