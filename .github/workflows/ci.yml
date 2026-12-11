@@ -5,6 +5,7 @@ on:
     branches:
       - main
   workflow_dispatch:
+
 jobs:
   build:
     name: Build
@@ -61,13 +62,14 @@ jobs:
               accountId: '${{ secrets.METRICS_ACCOUNT_ID }}',
               apiKey: '${{ secrets.METRICS_API_KEY }}',
             },
-          },
-          logging: {
+            logging: {
               source: 'jwt-pizza-service',
               endpointUrl: '${{ secrets.LOGGING_ENDPOINT_URL }}',
               accountId: '${{ secrets.LOGGING_ACCOUNT_ID }}',
               apiKey: '${{ secrets.LOGGING_API_KEY }}',
-            };" > src/config.js
+            },
+          };" > src/config.js
+          node --check src/config.js
 
       - name: Tests
         run: npm test
@@ -100,25 +102,20 @@ jobs:
         with:
           name: package
           path: dist/
+
   deploy:
     runs-on: ubuntu-latest
     permissions:
       id-token: write
     needs: build
     env:
-      version: ${{needs.build.outputs.version}}
+      version: ${{ needs.build.outputs.version }}
+
     steps:
       - name: Download distribution artifact
         uses: actions/download-artifact@v8.0.2
         with:
           name: package
-
-      - name: Create OIDC token to AWS
-        uses: aws-actions/configure-aws-credentials@v6.3.0
-        with:
-          audience: sts.amazonaws.com
-          aws-region: us-east-1
-          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT }}:role/${{ secrets.CI_IAM_ROLE }}
 
       - name: Create OIDC token to AWS
         uses: aws-actions/configure-aws-credentials@v6.3.0
@@ -144,7 +141,7 @@ jobs:
           ECR_REPOSITORY: "jwt-pizza-service"
         run: |
           docker build --platform=linux/arm64 -t $ECR_REGISTRY/$ECR_REPOSITORY --push .
-          echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:latest" >>  $GITHUB_OUTPUT
+          echo "image=$ECR_REGISTRY/$ECR_REPOSITORY:latest" >> "$GITHUB_OUTPUT"
 
       - name: Deploy new container
         run: |
