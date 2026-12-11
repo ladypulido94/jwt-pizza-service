@@ -8,6 +8,13 @@ const logging = config.logging ?? {
 };
 
 const enabled = logging.endpointUrl && logging.accountId && logging.apiKey;
+console.log("LOKI DEBUG", {
+  enabled: Boolean(enabled),
+  source: logging.source,
+  endpoint: logging.endpointUrl,
+  accountConfigured: Boolean(logging.accountId),
+  keyConfigured: Boolean(logging.apiKey),
+});
 const redacted = "[REDACTED]";
 const numericFields = new Set([
   "id",
