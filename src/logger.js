@@ -7,7 +7,10 @@ const logging = config.logging ?? {
   apiKey: process.env.LOGGING_API_KEY,
 };
 
-const enabled = logging.endpointUrl && logging.accountId && logging.apiKey;
+const enabled =
+  process.env.NODE_ENV !== "test" &&
+  Boolean(logging.endpointUrl && logging.accountId && logging.apiKey);
+
 console.log("LOKI DEBUG", {
   enabled: Boolean(enabled),
   source: logging.source,
@@ -15,7 +18,9 @@ console.log("LOKI DEBUG", {
   accountConfigured: Boolean(logging.accountId),
   keyConfigured: Boolean(logging.apiKey),
 });
+
 const redacted = "[REDACTED]";
+
 const numericFields = new Set([
   "id",
   "userId",
@@ -29,6 +34,7 @@ const numericFields = new Set([
   "totalRevenue",
   "quantity",
 ]);
+
 const objectFields = new Set([
   "user",
   "users",
@@ -44,6 +50,7 @@ const objectFields = new Set([
   "admins",
   "pizzas",
 ]);
+
 const privateFields = new Set([
   "name",
   "email",
@@ -58,7 +65,9 @@ const privateFields = new Set([
   "title",
   "image",
 ]);
+
 const roles = new Set(["admin", "franchisee", "diner"]);
+
 const publicSegments = new Set([
   "api",
   "auth",
@@ -73,16 +82,21 @@ const publicSegments = new Set([
 function sanitizeBody(body, depth = 0) {
   if (body == null) return body ?? null;
   if (depth >= 8) return redacted;
+
   if (Array.isArray(body)) {
     const items = body
       .slice(0, 100)
       .map((item) => sanitizeBody(item, depth + 1));
+
     if (body.length > 100) items.push("[TRUNCATED]");
+
     return items;
   }
+
   if (typeof body !== "object") return redacted;
 
   const result = {};
+
   for (const [key, value] of Object.entries(body)) {
     if (objectFields.has(key)) result[key] = sanitizeBody(value, depth + 1);
     else if (numericFields.has(key) && Number.isFinite(value))
@@ -92,6 +106,7 @@ function sanitizeBody(body, depth = 0) {
     else if (privateFields.has(key)) result[key] = redacted;
     else result.redactedFields = true;
   }
+
   return result;
 }
 
@@ -102,6 +117,7 @@ async function log(event, fields) {
     const credentials = Buffer.from(
       `${logging.accountId}:${logging.apiKey}`,
     ).toString("base64");
+
     const response = await fetch(logging.endpointUrl, {
       method: "POST",
       headers: {
@@ -113,7 +129,10 @@ async function log(event, fields) {
       body: JSON.stringify({
         streams: [
           {
-            stream: { component: logging.source, type: event },
+            stream: {
+              component: logging.source,
+              type: event,
+            },
             values: [
               [
                 (BigInt(Date.now()) * 1000000n).toString(),
@@ -124,8 +143,10 @@ async function log(event, fields) {
         ],
       }),
     });
+
     if (!response.ok)
       console.warn("Loki rejected a log event", response.status);
+
     await response.body?.cancel();
   } catch {
     console.warn("Unable to send log event to Loki");
@@ -133,7 +154,8 @@ async function log(event, fields) {
 }
 
 function requestPath(req) {
-  return req.path
+  return req.originalUrl
+    .split("?")[0]
     .split("/")
     .map((segment) =>
       segment === "" || publicSegments.has(segment) ? segment : ":id",
@@ -146,8 +168,8 @@ function httpLogger(req, res, next) {
 
   let responseBody = null;
   const send = res.send;
+
   res.send = function (body) {
-    // Express passes the serialized JSON back through send when using res.json.
     if (
       typeof body === "string" &&
       res.getHeader("Content-Type")?.includes("application/json")
@@ -160,6 +182,7 @@ function httpLogger(req, res, next) {
     } else {
       responseBody = sanitizeBody(body);
     }
+
     return send.call(this, body);
   };
 
@@ -174,11 +197,13 @@ function httpLogger(req, res, next) {
       responseBody,
     });
   });
+
   next();
 }
 
 function logError(error, req) {
   const statusCode = error?.statusCode ?? error?.status;
+
   const fields = {
     type:
       error instanceof TypeError
@@ -188,8 +213,10 @@ function logError(error, req) {
           : "Error",
     statusCode: Number.isInteger(statusCode) ? statusCode : 500,
   };
+
   if (req) fields.path = requestPath(req);
   else console.error(JSON.stringify({ event: "exception", ...fields }));
+
   void log("exception", fields);
 }
 
@@ -205,4 +232,9 @@ function logFactory(requestBody, response, responseBody) {
   });
 }
 
-module.exports = { httpLogger, logError, logSql, logFactory };
+module.exports = {
+  httpLogger,
+  logError,
+  logSql,
+  logFactory,
+};

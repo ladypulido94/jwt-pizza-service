@@ -50,6 +50,7 @@ authRouter.docs = [
 
 async function setAuthUser(req, res, next) {
   const token = readAuthToken(req);
+
   if (token) {
     try {
       if (await DB.isLoggedIn(token)) {
@@ -62,6 +63,7 @@ async function setAuthUser(req, res, next) {
       req.user = null;
     }
   }
+
   next();
 }
 
@@ -70,42 +72,54 @@ authRouter.authenticateToken = (req, res, next) => {
   if (!req.user) {
     return res.status(401).send({ message: "unauthorized" });
   }
+
   next();
 };
 
-// register
+// Register
 authRouter.post(
   "/",
   asyncHandler(async (req, res) => {
     const { name, email, password } = req.body;
+
     if (!name || !email || !password) {
       return res
         .status(400)
         .json({ message: "name, email, and password are required" });
     }
+
     const user = await DB.addUser({
       name,
       email,
       password,
       roles: [{ role: Role.Diner }],
     });
+
     const auth = await setAuth(user);
+
+    // Make the authenticated user available to the logger.
+    req.user = user;
+
     res.json({ user: user, token: auth });
   }),
 );
 
-// login
+// Login
 authRouter.put(
   "/",
   asyncHandler(async (req, res) => {
     const { email, password } = req.body;
     const user = await DB.getUser(email, password);
     const auth = await setAuth(user);
+
+    // Make the authenticated user available to the logger.
+    req.user = user;
+
     res.json({ user: user, token: auth });
   }),
 );
 
-// logout
+// Logout
 authRouter.delete(
   "/",
   authRouter.authenticateToken,
@@ -119,11 +133,13 @@ async function setAuth(user) {
   const token = jwt.sign(user, config.jwtSecret);
   await DB.loginUser(user.id, token);
   metrics.login(user.id, token);
+
   return token;
 }
 
 async function clearAuth(req) {
   const token = readAuthToken(req);
+
   if (token) {
     await DB.logoutUser(token);
     metrics.logout(token);
@@ -132,9 +148,11 @@ async function clearAuth(req) {
 
 function readAuthToken(req) {
   const authHeader = req.headers.authorization;
+
   if (authHeader) {
     return authHeader.split(" ")[1];
   }
+
   return null;
 }
 
